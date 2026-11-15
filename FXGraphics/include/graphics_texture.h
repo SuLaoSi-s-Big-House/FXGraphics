@@ -11,6 +11,8 @@
 namespace FX {
 
     using TextureUnit = unsigned char;
+    constexpr TextureUnit BaseColorTextureUnit = 0;
+    constexpr TextureUnit NormalTextureUnit = 1;
     constexpr TextureUnit TextTextureUnit = 6;
 
     class GraphicsTextureBase : public GraphicsGPUItem {
@@ -29,10 +31,8 @@ namespace FX {
 
         void setSoftFilter(bool soft);
         void setUseMipmap(bool use);
-        void setTransparent(bool transparent);
         bool softFilter(void) const;
         bool useMipmap(void) const;
-        bool isTransparent(void) const;
 
         virtual unsigned int depth(void) const = 0;
         virtual unsigned int dataType(void) const = 0;
@@ -106,7 +106,6 @@ namespace FX {
         Format m_format = Format::kRGBA;
         bool m_useMipmap = true;
         bool m_softFilter = true;
-        bool m_transparent = false;
     };
 
 
@@ -139,6 +138,7 @@ namespace FX {
         void bind(TextureUnit unit = 0);
 
         void markParamDirty(void);
+        void markMipmapDirty(void);
         void markImageDirty(unsigned int index);
         void eraseImageDirty(unsigned int index);
 
@@ -149,6 +149,8 @@ namespace FX {
         std::set<unsigned int, std::less<unsigned int>> m_dirtyList;
         unsigned int m_textureDepth = 0;
         unsigned int m_dataDepth = 0;
+        unsigned int m_mipmapDirty = 0;
+        unsigned char m_delay = 0;
         bool m_paramDirty = true;
     };
 

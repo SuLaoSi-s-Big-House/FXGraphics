@@ -2,7 +2,7 @@
 
 in vec4 aPosInView;
 in vec4 aNormInView;
-in vec4 aColor;
+flat in vec4 aColor;
 out vec4 FragColor;
 
 void main()

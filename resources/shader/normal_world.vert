@@ -6,14 +6,14 @@
 
 out vec4 aPosInView;
 out vec4 aNormInView;
-out vec4 aColor;
+flat out vec4 aColor;
 
 void main()
 {
     mat4 model = EntityProfile[aRank.y].model;
-    aPosInView = vMatrix * model * vec4(aPos, 1);
+    aPosInView = vMatrix * model * vec4(aPos, 1.0);
     gl_Position = pMatrix * aPosInView;
-    aNormInView = normalize(vMatrix * model * vec4(aNormal, 0));
+    aNormInView = normalize(vMatrix * model * vec4(aNormal, 0.0));
 
     aColor = EntityProfile[aRank.y].color;
 }

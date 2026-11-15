@@ -9,16 +9,22 @@
 #include "graphics_camera.h"
 #include "graphics_texture.h"
 #include "graphics_font_manager.h"
+#include "graphics_texture_manager.h"
 
 namespace FX {
 
     namespace {
+
         struct NormalGlobalInfo {
             glm::mat4 vMatrix = glm::mat4(1.0f);
             glm::mat4 pMatrix = glm::mat4(1.0f);
             glm::mat4 vpMatrix = glm::mat4(1.0f);
             vec2i viewport = { 0, 0 };
+            vec2i renderPass = { 0, 0 };
         };
+
+        constexpr auto RENDER_PASS_OFFSET = offsetof(NormalGlobalInfo, renderPass);
+
     }  // namespace
 
     GraphicsScene::GraphicsScene()
@@ -215,6 +221,13 @@ namespace FX {
 
         auto drawImpl = [&typeMap, &vendor, this](unsigned int pipe, unsigned int command) {
 
+            auto pUbo = static_cast<UBOInfo*>(m_globalUbo.getOrCreate());
+            assert(pUbo != nullptr);
+            pUbo->bind();
+            auto pass = static_cast<int>(pipe);
+            pUbo->setSubData(RENDER_PASS_OFFSET, sizeof(int), &pass);
+            pUbo->bind(0);
+
             for (auto& pair : m_pEntityManager->m_container)
             {
                 auto type = pair.first;
@@ -243,9 +256,9 @@ namespace FX {
                     }
                     assert(list.isDirty() == false);
 
-                    if (pair.first == ScreenTextID)
+                    if (isTextType(pair.first))
                     {
-                        if (pipe != NormalTransCommand || list.font.valid() == false)
+                        if (list.font.valid() == false)
                         {
                             continue;
                         }
@@ -260,6 +273,30 @@ namespace FX {
                         auto pTexture = static_cast<TextureInfo*>(const_cast<GraphicsTexture*>(fontInfo.pTexture)->getOrCreate());
                         assert(pTexture != nullptr);
                         pTexture->bind(TextTextureUnit);
+                    }
+                    else if (isTextureType(pair.first))
+                    {
+                        auto& manager = GraphicsTextureManager::instance();
+
+                        TextureBlock texBlock;
+                        manager.query(list.texture[BaseColorTextureSlot], texBlock);
+
+                        if (texBlock.pTexture != nullptr)
+                        {
+                            auto pTexture = static_cast<TextureInfo*>(const_cast<GraphicsTexture*>(texBlock.pTexture)->getOrCreate());
+                            assert(pTexture != nullptr);
+                            pTexture->bind(BaseColorTextureUnit);
+                        }
+
+                        texBlock = TextureBlock();
+                        manager.query(list.texture[NormalTextureSlot], texBlock);
+
+                        if (texBlock.pTexture != nullptr)
+                        {
+                            auto pTexture = static_cast<TextureInfo*>(const_cast<GraphicsTexture*>(texBlock.pTexture)->getOrCreate());
+                            assert(pTexture != nullptr);
+                            pTexture->bind(NormalTextureUnit);
+                        }
                     }
 
                     auto& buffers = m_pBufferManager->generate(list, type, i);
@@ -400,6 +437,13 @@ namespace FX {
         glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);
         glBindBuffer(GL_UNIFORM_BUFFER, 0);
         glBindBufferBase(GL_UNIFORM_BUFFER, 0, 0);
+        glActiveTexture(GL_TEXTURE0 + BaseColorTextureUnit);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+        glActiveTexture(GL_TEXTURE0 + NormalTextureUnit);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+        glActiveTexture(GL_TEXTURE0 + TextTextureUnit);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+        glActiveTexture(GL_TEXTURE0);
     }
 
 } // namespace FX

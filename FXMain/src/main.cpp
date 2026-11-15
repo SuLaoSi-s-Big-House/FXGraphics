@@ -6,14 +6,15 @@
 #include "graphics_printer.h"
 #include "graphics_camera.h"
 #include "graphics_font_manager.h"
+#include "graphics_texture_manager.h"
 #include "surf_text_item.h"
 #include "logic_camera.h"
 #include "basic_vector.h"
 
 class Box : public FX::GraphicsEntity {
 public:
-    Box(void) : GraphicsEntity(FX::NormalFaceStripID), m_position({ 0.0f, 0.0f, 0.0f, 1.0f }) {}
-    explicit Box(float x, float y, float z, float radius) : GraphicsEntity(FX::NormalFaceStripID),
+    Box(void) : GraphicsEntity(FX::NormalTextureFaceID_CN), m_position({ 0.0f, 0.0f, 0.0f, 1.0f }) {}
+    explicit Box(float x, float y, float z, float radius) : GraphicsEntity(FX::NormalTextureFaceID_CN),
         m_position({ x, y, z, radius }) {}
 
     ~Box(void) = default;
@@ -54,14 +55,102 @@ public:
             0, 0, 1,  0, 0, 1,  0, 0, 1,  0, 0, 1,
             0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1,
         };
-        m_uv = m_vertex;
+        m_uv = {
+            0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0,
+            0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0,
+            0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0,
+            0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0,
+            0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0,
+            0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0,
+        };
         m_index = {
-            0,  1,  2,  3,  FX::RestartMark,
-            4,  5,  6,  7,  FX::RestartMark,
-            8,  9,  10, 11, FX::RestartMark,
-            12, 13, 14, 15, FX::RestartMark,
-            16, 17, 18, 19, FX::RestartMark,
-            20, 21, 22, 23
+            0, 1, 2, 1, 3, 2,
+            4, 5, 6, 5, 7, 6,
+            8, 9, 10, 9, 11, 10,
+            12, 13, 14, 13, 15, 14,
+            16, 17, 18, 17, 19, 18,
+            20, 21, 22, 21, 23, 22,
+        };
+    }
+
+private:
+    FX::vec4f m_position;
+};
+
+class Cube : public FX::GraphicsEntity {
+public:
+    Cube(void) : GraphicsEntity(FX::NormalTextureFaceID_C), m_position({ 0.0f, 0.0f, 0.0f, 1.0f }) {}
+    explicit Cube(float x, float y, float z, float radius) : GraphicsEntity(FX::NormalTextureFaceID_C),
+        m_position({ x, y, z, radius }) {
+    }
+
+    ~Cube(void) = default;
+
+    void generate(void) override
+    {
+        m_vertex = {
+            m_position.x, m_position.y + m_position.w, m_position.z,
+            m_position.x, m_position.y + m_position.w, m_position.z,
+            m_position.x, m_position.y + m_position.w, m_position.z,
+            m_position.x, m_position.y + m_position.w, m_position.z,
+            m_position.x, m_position.y - m_position.w, m_position.z,
+            m_position.x, m_position.y - m_position.w, m_position.z,
+            m_position.x, m_position.y - m_position.w, m_position.z,
+            m_position.x, m_position.y - m_position.w, m_position.z,
+            m_position.x + m_position.w, m_position.y + m_position.w, m_position.z + m_position.w,
+            m_position.x + m_position.w, m_position.y + m_position.w, m_position.z - m_position.w,
+            m_position.x - m_position.w, m_position.y + m_position.w, m_position.z - m_position.w,
+            m_position.x - m_position.w, m_position.y + m_position.w, m_position.z + m_position.w,
+            m_position.x + m_position.w, m_position.y + m_position.w, m_position.z + m_position.w,
+            m_position.x + m_position.w, m_position.y - m_position.w, m_position.z + m_position.w,
+            m_position.x + m_position.w, m_position.y - m_position.w, m_position.z - m_position.w,
+            m_position.x - m_position.w, m_position.y - m_position.w, m_position.z - m_position.w,
+            m_position.x - m_position.w, m_position.y - m_position.w, m_position.z + m_position.w,
+            m_position.x + m_position.w, m_position.y - m_position.w, m_position.z + m_position.w,
+            m_position.x + m_position.w, m_position.y + m_position.w, m_position.z + m_position.w,
+            m_position.x + m_position.w, m_position.y + m_position.w, m_position.z - m_position.w,
+            m_position.x + m_position.w, m_position.y - m_position.w, m_position.z + m_position.w,
+            m_position.x + m_position.w, m_position.y - m_position.w, m_position.z - m_position.w,
+            m_position.x + m_position.w, m_position.y + m_position.w, m_position.z - m_position.w,
+            m_position.x - m_position.w, m_position.y + m_position.w, m_position.z - m_position.w,
+            m_position.x + m_position.w, m_position.y - m_position.w, m_position.z - m_position.w,
+            m_position.x - m_position.w, m_position.y - m_position.w, m_position.z - m_position.w,
+            m_position.x - m_position.w, m_position.y + m_position.w, m_position.z + m_position.w,
+            m_position.x - m_position.w, m_position.y + m_position.w, m_position.z - m_position.w,
+            m_position.x - m_position.w, m_position.y - m_position.w, m_position.z + m_position.w,
+            m_position.x - m_position.w, m_position.y - m_position.w, m_position.z - m_position.w,
+            m_position.x + m_position.w, m_position.y + m_position.w, m_position.z + m_position.w,
+            m_position.x - m_position.w, m_position.y + m_position.w, m_position.z + m_position.w,
+            m_position.x + m_position.w, m_position.y - m_position.w, m_position.z + m_position.w,
+            m_position.x - m_position.w, m_position.y - m_position.w, m_position.z + m_position.w,
+        };
+        m_normal = {
+            0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0,
+            0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0,
+            0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0,
+            0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0,
+            1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0,
+            0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1,
+            -1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0,
+            0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1,
+        };
+        m_uv = {
+            0.125f, 0, 0, 0.375f, 0, 0, 0.625f, 0, 0, 0.875f, 0, 0,
+            0.125f, 1, 0, 0.375f, 1, 0, 0.625f, 1, 0, 0.875f, 1, 0,
+            0, 0.25f, 0, 0.25f, 0.25f, 0, 0.5f, 0.25f, 0, 0.75f, 0.25f, 0, 1, 0.25f, 0,
+            0, 0.75f, 0, 0.25f, 0.75f, 0, 0.5f, 0.75f, 0, 0.75f, 0.75f, 0, 1, 0.75f, 0,
+            0, 0.25f, 0, 0.25f, 0.25f, 0, 0, 0.75f, 0, 0.25f, 0.75f, 0,
+            0.25f, 0.25f, 0, 0.5f, 0.25f, 0, 0.25f, 0.75f, 0, 0.5f, 0.75f, 0,
+            0.5f, 0.25f, 0, 0.75f, 0.25f, 0, 0.5f, 0.75f, 0, 0.75f, 0.75f, 0,
+            0.75f, 0.25f, 0, 1, 0.25f, 0, 0.75f, 0.75f, 0, 1, 0.75f, 0,
+        };
+        m_index = {
+            0, 8, 9, 1, 9, 10, 2, 10, 11, 3, 11, 12,
+            4, 14, 13, 5, 15, 14, 6, 16, 15, 7, 17, 16,
+            18, 20, 21, 18, 21, 19,
+            22, 24, 25, 22, 25, 23,
+            26, 28, 29, 26, 29, 27,
+            30, 32, 33, 30, 33, 31,
         };
     }
 
@@ -198,6 +287,13 @@ int main(void)
     auto name1 = FX::GraphicsFontManager::instance().loadFontFile("./font/HarmonyOS_Sans_SC_Regular.ttf");
     auto name2 = FX::GraphicsFontManager::instance().loadFontFile("./font/AlibabaPuHuiTi-3-55-Regular.ttf");
 
+    std::vector<std::string> images = {
+        "./image/brick.jpg",
+        "./image/brick_normal.jpg",
+    };
+
+    auto handles = FX::GraphicsTextureManager::instance().registerImage(images);
+
     FX::GraphicsWindow window1(800, 600);
     window1.use();
     window1.frame();
@@ -210,6 +306,11 @@ int main(void)
     for (int i = 0; i < 8; i++)
     {
         boxs[i] = new Box(5 * std::sin(2 * 3.1415926f * i / 8), 5 * std::cos(2 * 3.1415926f * i / 8), 0.0f, 1.0f);
+
+        auto profile = boxs[i]->profile();
+        profile.texture.setImage(FX::BaseColorTextureSlot, handles[0]);
+        profile.texture.setImage(FX::NormalTextureSlot, handles[1]);
+        boxs[i]->setProfile(profile);
     }
 
     FX::GraphicsNormalPrinter printer1;
@@ -237,11 +338,29 @@ int main(void)
     printer3.addShader(FX::GPUItemType::kFrgShader, ifs);
     ifs.close();
 
+    FX::GraphicsNormalPrinter printer4;
+    ifs.open("./shader/normal_world_texture_c_phong.vert");
+    printer4.addShader(FX::GPUItemType::kVtxShader, ifs);
+    ifs.close();
+    ifs.open("./shader/normal_world_texture_c_phong.frag");
+    printer4.addShader(FX::GPUItemType::kFrgShader, ifs);
+    ifs.close();
+
+    FX::GraphicsNormalPrinter printer5;
+    ifs.open("./shader/normal_world_texture_cn_phong.vert");
+    printer5.addShader(FX::GPUItemType::kVtxShader, ifs);
+    ifs.close();
+    ifs.open("./shader/normal_world_texture_cn_phong.frag");
+    printer5.addShader(FX::GPUItemType::kFrgShader, ifs);
+    ifs.close();
+
     FX::GraphicsScene scene;
     scene.addPrinter(&printer2, FX::NormalFaceStripID);
     scene.addPrinter(&printer1, FX::NormalFaceID);
     scene.addPrinter(&printer1, FX::NormalLineID);
     scene.addPrinter(&printer3, FX::ScreenTextID);
+    scene.addPrinter(&printer4, FX::NormalTextureFaceID_C);
+    scene.addPrinter(&printer5, FX::NormalTextureFaceID_CN);
     for (int i = 0; i < 8; i++)
     {
         scene.addEntity(boxs[i]);
@@ -273,7 +392,7 @@ int main(void)
     {
         auto profile = text1.profile();
         profile.font = { name1, 16 };
-        profile.color = { 0, 200, 255, 255 };
+        profile.baseColor = { 0, 200, 255, 255 };
         text1.setProfile(profile);
         scene.addEntity(&text1);
         text1.setPosition({ 5, 5 });
@@ -283,7 +402,7 @@ int main(void)
     {
         auto profile = text2.profile();
         profile.font = { name1, 12 };
-        profile.color = { 200, 200, 200, 255 };
+        profile.baseColor = { 200, 200, 200, 255 };
         text2.setProfile(profile);
         scene.addEntity(&text2);
         text2.setPosition({ 5, 545 });

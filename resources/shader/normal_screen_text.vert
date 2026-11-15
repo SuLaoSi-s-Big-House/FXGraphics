@@ -5,13 +5,14 @@
 #include "normal_profile.h"
 
 out vec3 aTexCoord;
-out vec4 aColor;
+flat out vec4 aColor;
 
 void main()
 {
     mat4 model = EntityProfile[aRank.y].model;
-    vec2 pos = 2 * (model * vec4(aPos, 1.0)).xy / viewport;
-    gl_Position = vec4(pos.x - 1, 1 - pos.y, 0.0, 1.0);
+    float depth = EntityProfile[aRank.y].custom1.x;
+    vec2 pos = 2.0 * (model * vec4(aPos, 1.0)).xy / viewportRenderPass.xy;
+    gl_Position = vec4(pos.x - 1.0, 1.0 - pos.y, depth, 1.0);
 
     aTexCoord = aUv;
 

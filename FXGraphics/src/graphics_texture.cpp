@@ -7,6 +7,9 @@ namespace FX {
 
     namespace {
 
+        constexpr unsigned int MIPMAP_UPDATE_THRESHOLD = 10;    // 有10张以上slice脏时重新生成mipmap
+        constexpr unsigned char MIPMAP_UPDATE_DELAY = 10;       // 超出10帧（近似）没有没有任何slice脏时补充生成mipmap
+
         constexpr inline GraphicsTexture::Format translate(unsigned char channels)
         {
             switch (channels)
@@ -14,7 +17,7 @@ namespace FX {
                 case 1: return GraphicsTexture::Format::kR;
                 case 3: return GraphicsTexture::Format::kRGB;
                 case 4: return GraphicsTexture::Format::kRGBA;
-                default: return GraphicsTexture::Format::kRGBA;
+                default: assert(0); return GraphicsTexture::Format::kRGBA;
             }
         }
 
@@ -27,7 +30,7 @@ namespace FX {
                 case GraphicsTexture::Format::kRGBA: return 4;
                 case GraphicsTexture::Format::kDepth: return 1;
                 case GraphicsTexture::Format::kDepthStencil: return 1;
-                default: return 4;
+                default: assert(0); return 4;
             }
         }
 
@@ -40,7 +43,7 @@ namespace FX {
                     case GraphicsTexture::Format::kR: return GL_R8;
                     case GraphicsTexture::Format::kRGB: return GL_RGB8;
                     case GraphicsTexture::Format::kRGBA: return GL_RGBA8;
-                    default: return GL_RGBA8;
+                    default: assert(0); return GL_RGBA8;
                 }
             }
 
@@ -86,14 +89,10 @@ namespace FX {
 
             for (auto& itr : m_itemList)
             {
+                static_cast<TextureInfo*>(itr.second)->markMipmapDirty();
                 static_cast<TextureInfo*>(itr.second)->markParamDirty();
             }
         }
-    }
-
-    void GraphicsTextureBase::setTransparent(bool transparent)
-    {
-        m_transparent = transparent;
     }
 
     bool GraphicsTextureBase::softFilter() const
@@ -104,11 +103,6 @@ namespace FX {
     bool GraphicsTextureBase::useMipmap() const
     {
         return m_useMipmap;
-    }
-
-    bool GraphicsTextureBase::isTransparent() const
-    {
-        return m_transparent;
     }
 
     ItemInfo* GraphicsTextureBase::create() const
@@ -134,8 +128,8 @@ namespace FX {
         {
             if (m_width == image.width() && m_height == image.height() && translate(m_format) == image.channels())
             {
-                markImageDirty(static_cast<unsigned int>(m_imageList.size()));
                 m_imageList.emplace_back(ImagePtr<>(image));
+                markImageDirty(static_cast<unsigned int>(m_imageList.size() - 1));
             }
             else
             {
@@ -247,95 +241,107 @@ namespace FX {
 
     void TextureInfo::bind(TextureUnit unit)
     {
-        glActiveTexture(GL_TEXTURE0 + unit);
-        glBindTexture((GLenum)m_pOwner->type(), m_handle);
-
-        if (m_dirtyList.empty())
-        {
-            if (m_paramDirty)
-            {
-                updateParam();
-                m_paramDirty = false;
-            }
-            return;
-        }
-
         auto pOwner = static_cast<const GraphicsTextureBase*>(m_pOwner);
         assert(pOwner);
         auto target = static_cast<GLenum>(m_pOwner->type());
-        auto imageList = pOwner->imageList();
-        assert(imageList.empty() == false);
-        auto max = *m_dirtyList.rbegin();
 
-        // 从未创建过texture
-        if (m_textureDepth == 0)
+        glActiveTexture(GL_TEXTURE0 + unit);
+        glBindTexture(target, m_handle);
+
+        if (pOwner->depth() == 0)
         {
-            glTexStorage3D(target, 1, internal(pOwner->format(), pOwner->dataType()), pOwner->width(), pOwner->height(), pOwner->depth());
-
-            for (int i = 0; i < imageList.size(); i++)
-            {
-                glTexSubImage3D(target, 0, 0, 0, i, pOwner->width(), pOwner->height(), 1, (GLenum)pOwner->format(),
-                    pOwner->dataType(), imageList[i]);
-            }
-
-            updateParam();
-
-            m_textureDepth = m_dataDepth = pOwner->depth();
+            m_dirtyList.clear();
+            return;
         }
-        else if (max + 1 > m_textureDepth)    // 需要扩容和拷贝
+
+        bool forceMipmap = false;
+
+        if (m_dirtyList.empty() == false)
         {
-            unsigned int newTexture;
-            glGenTextures(1, &newTexture);
-            glBindTexture(target, newTexture);
+            auto imageList = pOwner->imageList();
+            auto max = *m_dirtyList.rbegin();
+            auto level = static_cast<unsigned int>(std::max(1.0, std::floor(std::log2(std::max(pOwner->width(), pOwner->height())) - 2)));
 
-            auto depth = m_textureDepth > 30 ? max + 6 : max + 3;
-            glTexStorage3D(target, 1, internal(pOwner->format(), pOwner->dataType()), pOwner->width(), pOwner->height(), depth);
-
-            for (unsigned int i = 0; i < m_dataDepth; i++)
+            if (m_textureDepth == 0)    // 从未创建过texture
             {
-                if (m_dirtyList.count(i) == 0)
+                glTexStorage3D(target, level, internal(pOwner->format(), pOwner->dataType()), pOwner->width(), pOwner->height(), pOwner->depth());
+
+                for (int i = 0; i < imageList.size(); i++)
                 {
-                    glCopyImageSubData(m_handle, target, 0, 0, 0, i, newTexture, target, 0, 0, 0, i, pOwner->width(), pOwner->height(), 1);
+                    glTexSubImage3D(target, 0, 0, 0, i, pOwner->width(), pOwner->height(), 1, (GLenum)pOwner->format(),
+                        pOwner->dataType(), imageList[i]);
                 }
-            }
 
-            for (auto i : m_dirtyList)
+                m_textureDepth = m_dataDepth = pOwner->depth();
+
+                forceMipmap = true;
+            }
+            else if (max + 1 > m_textureDepth)    // 需要扩容和拷贝
             {
-                glTexSubImage3D(target, 0, 0, 0, i, pOwner->width(), pOwner->height(), 1, (GLenum)pOwner->format(),
-                    pOwner->dataType(), imageList[i]);
+                unsigned int newTexture;
+                glGenTextures(1, &newTexture);
+                glBindTexture(target, newTexture);
+
+                auto depth = std::max(max + 1, m_textureDepth + std::max(3u, m_textureDepth / 5));
+
+                glTexStorage3D(target, level, internal(pOwner->format(), pOwner->dataType()), pOwner->width(), pOwner->height(), depth);
+
+                for (unsigned int i = 0; i < m_dataDepth; i++)
+                {
+                    if (m_dirtyList.count(i) == 0)
+                    {
+                        glCopyImageSubData(m_handle, target, 0, 0, 0, i, newTexture, target, 0, 0, 0, i, pOwner->width(), pOwner->height(), 1);
+                    }
+                }
+
+                for (auto i : m_dirtyList)
+                {
+                    glTexSubImage3D(target, 0, 0, 0, i, pOwner->width(), pOwner->height(), 1, (GLenum)pOwner->format(),
+                        pOwner->dataType(), imageList[i]);
+                }
+
+                glDeleteTextures(1, &m_handle);
+
+                m_handle = newTexture;
+                m_textureDepth = depth;
+                m_dataDepth = max + 1;
+
+                m_paramDirty = true;
+                forceMipmap = true;
             }
+            else    // 不需要扩容，直接更新
+            {
+                forceMipmap = (max >= m_dataDepth);
 
-            glDeleteTextures(1, &m_handle);
+                for (auto i : m_dirtyList)
+                {
+                    glTexSubImage3D(target, 0, 0, 0, i, pOwner->width(), pOwner->height(), 1, (GLenum)pOwner->format(),
+                        pOwner->dataType(), imageList[i]);
+                }
 
-            updateParam();
-
-            m_handle = newTexture;
-            m_textureDepth = depth;
-            m_dataDepth = max + 1;
+                m_dataDepth = std::max(m_dataDepth, max + 1);
+            }
         }
-        else    // 不需要扩容，直接更新
+
+        if (m_mipmapDirty > 0 && m_delay < std::numeric_limits<decltype(m_delay)>::max())
         {
-            for (auto i : m_dirtyList)
-            {
-                glTexSubImage3D(target, 0, 0, 0, i, pOwner->width(), pOwner->height(), 1, (GLenum)pOwner->format(),
-                    pOwner->dataType(), imageList[i]);
-            }
-
-            if (m_paramDirty)
-            {
-                updateParam();
-            }
-
-            m_dataDepth = max + 1;
+            m_delay++;
         }
 
-        if (pOwner->useMipmap())
+        if (pOwner->useMipmap() && (forceMipmap || m_mipmapDirty >= MIPMAP_UPDATE_THRESHOLD || m_delay >= MIPMAP_UPDATE_DELAY))
         {
             glGenerateMipmap(target);
+            m_mipmapDirty = m_delay = 0;
+            m_paramDirty = true;
+        }
+
+        if (m_paramDirty)
+        {
+            updateParam();
+            m_paramDirty = false;
         }
 
         m_dirtyList.clear();
-        m_paramDirty = false;
     }
 
     void TextureInfo::markParamDirty()
@@ -343,20 +349,32 @@ namespace FX {
         m_paramDirty = true;
     }
 
+    void TextureInfo::markMipmapDirty()
+    {
+        m_mipmapDirty = static_cast<const GraphicsTextureBase*>(m_pOwner)->depth();
+        m_delay = 0;
+        m_paramDirty = true;
+    }
+
     void TextureInfo::markImageDirty(unsigned int index)
     {
         assert(index < static_cast<const GraphicsTextureBase*>(m_pOwner)->depth());
-        m_dirtyList.insert(index);
+        if (m_dirtyList.insert(index).second)
+        {
+            m_mipmapDirty++;
+        }
+        m_delay = 0;
     }
 
     void TextureInfo::eraseImageDirty(unsigned int index)
     {
         m_dirtyList.erase(index);
+        m_delay = 0;
     }
 
     void TextureInfo::updateParam() const
     {
-        assert(m_paramDirty);
+        // 应先更新mipmap再调用updateParam
         auto pOwner = static_cast<const GraphicsTextureBase*>(m_pOwner);
         auto target = static_cast<GLenum>(m_pOwner->type());
 
@@ -364,8 +382,8 @@ namespace FX {
         glTexParameteri(target, GL_TEXTURE_WRAP_T, GL_REPEAT);
 
         auto maxFilter = pOwner->softFilter() ? GL_LINEAR : GL_NEAREST;
-        auto minFilter = pOwner->softFilter() ? pOwner->useMipmap() ? GL_LINEAR_MIPMAP_NEAREST : GL_LINEAR :
-            pOwner->useMipmap() ? GL_NEAREST_MIPMAP_NEAREST : GL_NEAREST;
+        auto minFilter = (pOwner->useMipmap() && m_mipmapDirty == 0) ?
+            pOwner->softFilter() ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST_MIPMAP_NEAREST : pOwner->softFilter() ? GL_LINEAR : GL_NEAREST;
 
         glTexParameteri(target, GL_TEXTURE_MAG_FILTER, maxFilter);
         glTexParameteri(target, GL_TEXTURE_MIN_FILTER, minFilter);
