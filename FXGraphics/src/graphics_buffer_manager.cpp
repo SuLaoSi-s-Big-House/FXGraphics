@@ -4,6 +4,7 @@
 #include <array>
 #include "glad.h"
 #include "basic_log.h"
+#include "basic_image.h"
 #include "graphics_window.h"
 #include "graphics_entity_manager.h"
 #include "graphics_buffer_generator.h"
@@ -11,11 +12,44 @@
 namespace FX {
 
     namespace {
+
         constexpr unsigned int PositionBufferIndex = 0;
         constexpr unsigned int NormalBufferIndex = 1;
         constexpr unsigned int UvBufferIndex = 2;
         constexpr unsigned int RankBufferIndex = 3;
         constexpr unsigned int VertexBufferNum = 4;
+
+        inline BasicImage<>::AlphaType alphaType(GraphicsEntity* pEntity)
+        {
+            assert(pEntity != nullptr);
+            auto type = pEntity->type();
+            assert(isTextType(type) || isTextureType(type));
+
+            auto& profile = pEntity->profile();
+
+            if (isTextType(type))
+            {
+                return profile.baseColor.a == 255 ? BasicImage<>::AlphaType::kPartial : BasicImage<>::AlphaType::kAllTrans;
+            }
+            else if (isTextureType(type))
+            {
+                auto& manager = GraphicsTextureManager::instance();
+                auto& key = pEntity->profile().texture;
+                auto handle = key.handle(BaseColorTextureSlot);
+
+                ImageBlock imgBlock;
+                manager.query(handle, imgBlock);
+
+                if (imgBlock.pImage != nullptr)
+                {
+                    return profile.baseColor.a == 255 ? imgBlock.pImage->alpha() : BasicImage<>::AlphaType::kAllTrans;
+                }
+            }
+
+            assert(0);
+            return BasicImage<>::AlphaType::kAllOpaque;
+        }
+
     }  // namespace
 
     void GraphicsBufferManager::accept(const EntityList& list, EntityType type, int index)
@@ -138,14 +172,12 @@ namespace FX {
             std::vector<NormalUvData> uv;
             std::vector<NormalRankData> rank;
             std::vector<unsigned int> indexs;
-            std::vector<NormalProfileData> profile;
 
             vertex.resize(list.pointSum.back() - list.pointSum[rebuildStart]);
             normal.resize(list.pointSum.back() - list.pointSum[rebuildStart]);
             uv.resize(list.pointSum.back() - list.pointSum[rebuildStart]);
             rank.resize(list.pointSum.back() - list.pointSum[rebuildStart]);
             indexs.resize(list.indexSum.back() - list.indexSum[rebuildStart], RestartMark);
-            profile.resize(list.entityList.size() - rebuildStart);
 
             for (auto i = static_cast<unsigned int>(rebuildStart); i < list.entityList.size(); i++)
             {
@@ -157,13 +189,12 @@ namespace FX {
                     exportVertex(pEntity, FX::vec2i{index, static_cast<int>(i)}, &uv[list.pointSum[i] - list.pointSum[rebuildStart]]);
                     exportVertex(pEntity, FX::vec2i{index, static_cast<int>(i)}, &rank[list.pointSum[i] - list.pointSum[rebuildStart]]);
                     exportIndex(pEntity, list.pointSum[i], &indexs[list.indexSum[i] - list.indexSum[rebuildStart]]);
-                    exportProfile(pEntity, &profile[i - rebuildStart]);
                 }
             }
 
             // 只有所有顶点数据均不为空时有效
             if (vertex.empty() == false && normal.empty() == false && uv.empty() == false && rank.empty() == false &&
-                indexs.empty() == false && profile.empty() == false)
+                indexs.empty() == false)
             {
                 infos.pVao->bind();
 
@@ -202,35 +233,100 @@ namespace FX {
                 infos.pEbo->setSubData(list.indexSum[rebuildStart] * sizeof(unsigned int),
                     static_cast<unsigned int>(indexs.size()) * sizeof(unsigned int), indexs.data());
                 infos.pEbo->unbind();
+            }
 
-                infos.pSsbo->bind();
-                infos.pSsbo->setSubData(rebuildStart * sizeof(NormalProfileData),
-                    static_cast<unsigned int>(profile.size()) * sizeof(NormalProfileData), profile.data());
-                infos.pSsbo->unbind();
+            // TODO 特殊类型改为模板
+            if (isTextureType(type))
+            {
+                std::vector<NormalTextureProfileData> profile;
+                profile.resize(list.entityList.size() - rebuildStart);
+
+                for (auto i = static_cast<unsigned int>(rebuildStart); i < list.entityList.size(); i++)
+                {
+                    auto pEntity = list.entityList[i];
+                    if (pEntity != nullptr)
+                    {
+                        exportProfile(pEntity, &profile[i - rebuildStart]);
+                    }
+                }
+
+                if (profile.empty() == false)
+                {
+                    infos.pSsbo->bind();
+                    infos.pSsbo->setSubData(rebuildStart * sizeof(NormalTextureProfileData),
+                        static_cast<unsigned int>(profile.size()) * sizeof(NormalTextureProfileData), profile.data());
+                    infos.pSsbo->unbind();
+                }
+            }
+            else
+            {
+                std::vector<NormalProfileData> profile;
+                profile.resize(list.entityList.size() - rebuildStart);
+
+                for (auto i = static_cast<unsigned int>(rebuildStart); i < list.entityList.size(); i++)
+                {
+                    auto pEntity = list.entityList[i];
+                    if (pEntity != nullptr)
+                    {
+                        exportProfile(pEntity, &profile[i - rebuildStart]);
+                    }
+                }
+
+                if (profile.empty() == false)
+                {
+                    infos.pSsbo->bind();
+                    infos.pSsbo->setSubData(rebuildStart * sizeof(NormalProfileData),
+                        static_cast<unsigned int>(profile.size()) * sizeof(NormalProfileData), profile.data());
+                    infos.pSsbo->unbind();
+                }
             }
         }
 
         // 处理list dirty
         if (infos.pSsbo->dirtyList().empty() == false)
         {
-            infos.pSsbo->bind();
-            
-            NormalProfileData profile;
-
-            for (auto i : infos.pSsbo->dirtyList())
+            if (isTextureType(type))
             {
-                if (i >= list.entityList.size() || list.entityList[i] == nullptr)
+                infos.pSsbo->bind();
+
+                NormalTextureProfileData profile;
+
+                for (auto i : infos.pSsbo->dirtyList())
                 {
-                    assert(0);
-                    continue;
+                    if (i >= list.entityList.size() || list.entityList[i] == nullptr)
+                    {
+                        assert(0);
+                        continue;
+                    }
+
+                    exportProfile(list.entityList[i], &profile);
+
+                    infos.pSsbo->setSubData(i * sizeof(NormalTextureProfileData), sizeof(profile), &profile);
                 }
 
-                exportProfile(list.entityList[i], &profile);
-
-                infos.pSsbo->setSubData(i * sizeof(NormalProfileData), sizeof(profile), &profile);
+                infos.pSsbo->unbind();
             }
+            else
+            {
+                infos.pSsbo->bind();
 
-            infos.pSsbo->unbind();
+                NormalProfileData profile;
+
+                for (auto i : infos.pSsbo->dirtyList())
+                {
+                    if (i >= list.entityList.size() || list.entityList[i] == nullptr)
+                    {
+                        assert(0);
+                        continue;
+                    }
+
+                    exportProfile(list.entityList[i], &profile);
+
+                    infos.pSsbo->setSubData(i * sizeof(NormalProfileData), sizeof(profile), &profile);
+                }
+
+                infos.pSsbo->unbind();
+            }
         }
 
         // 有dirty就重新生成全部command
@@ -243,7 +339,8 @@ namespace FX {
             opaqueCommand.reserve(10);
             transCommand.reserve(10);
 
-            auto lastCommand = NormalCommandNum;
+            auto lastCommand1 = NormalCommandNum;
+            auto lastCommand2 = NormalCommandNum;
 
             for (int i = 0; i < list.entityList.size(); i++)
             {
@@ -251,38 +348,84 @@ namespace FX {
                 if (pEntity != nullptr && pEntity->profile().visible)
                 {
                     auto num = list.indexSum[i + 1] - list.indexSum[i];
-                    if (pEntity->profile().color.a == 255 && type != ScreenTextID)
+
+                    if (isTextType(type) || isTextureType(type))
                     {
-                        if (lastCommand == NormalOpaqueCommand)
+                        auto alpha = alphaType(pEntity);
+
+                        if (alpha != BasicImage<>::AlphaType::kAllTrans)
                         {
-                            assert(opaqueCommand.empty() == false);
-                            assert(opaqueCommand.back().indexStart + opaqueCommand.back().indexNum == list.indexSum[i]);
-                            opaqueCommand.back().indexNum += num;
+                            if (lastCommand1 == NormalOpaqueCommand)
+                            {
+                                assert(opaqueCommand.empty() == false);
+                                assert(opaqueCommand.back().indexStart + opaqueCommand.back().indexNum == list.indexSum[i]);
+                                opaqueCommand.back().indexNum += num;
+                            }
+                            else
+                            {
+                                opaqueCommand.emplace_back(DrawElementsCommand{ num, 1, list.indexSum[i], 0, 0 });
+                                lastCommand1 = NormalOpaqueCommand;
+                            }
                         }
                         else
                         {
-                            opaqueCommand.emplace_back(DrawElementsCommand{ num, 1, list.indexSum[i], 0, 0 });
-                            lastCommand = NormalOpaqueCommand;
+                            lastCommand1 = NormalCommandNum;
+                        }
+
+                        if (alpha != BasicImage<>::AlphaType::kAllOpaque)
+                        {
+                            if (lastCommand2 == NormalTransCommand)
+                            {
+                                assert(transCommand.empty() == false);
+                                assert(transCommand.back().indexStart + transCommand.back().indexNum == list.indexSum[i]);
+                                transCommand.back().indexNum += num;
+                            }
+                            else
+                            {
+                                transCommand.emplace_back(DrawElementsCommand{ num, 1, list.indexSum[i], 0, 0 });
+                                lastCommand2 = NormalTransCommand;
+                            }
+                        }
+                        else
+                        {
+                            lastCommand2 = NormalCommandNum;
                         }
                     }
                     else
                     {
-                        if (lastCommand == NormalTransCommand)
+                        if (pEntity->profile().baseColor.a == 255)
                         {
-                            assert(transCommand.empty() == false);
-                            assert(transCommand.back().indexStart + transCommand.back().indexNum == list.indexSum[i]);
-                            transCommand.back().indexNum += num;
+                            if (lastCommand1 == NormalOpaqueCommand)
+                            {
+                                assert(opaqueCommand.empty() == false);
+                                assert(opaqueCommand.back().indexStart + opaqueCommand.back().indexNum == list.indexSum[i]);
+                                opaqueCommand.back().indexNum += num;
+                            }
+                            else
+                            {
+                                opaqueCommand.emplace_back(DrawElementsCommand{ num, 1, list.indexSum[i], 0, 0 });
+                                lastCommand1 = NormalOpaqueCommand;
+                            }
                         }
                         else
                         {
-                            transCommand.emplace_back(DrawElementsCommand{ num, 1, list.indexSum[i], 0, 0 });
-                            lastCommand = NormalTransCommand;
+                            if (lastCommand1 == NormalTransCommand)
+                            {
+                                assert(transCommand.empty() == false);
+                                assert(transCommand.back().indexStart + transCommand.back().indexNum == list.indexSum[i]);
+                                transCommand.back().indexNum += num;
+                            }
+                            else
+                            {
+                                transCommand.emplace_back(DrawElementsCommand{ num, 1, list.indexSum[i], 0, 0 });
+                                lastCommand1 = NormalTransCommand;
+                            }
                         }
                     }
                 }
                 else
                 {
-                    lastCommand = NormalCommandNum;
+                    lastCommand1 = lastCommand2 = NormalCommandNum;
                 }
             }
 

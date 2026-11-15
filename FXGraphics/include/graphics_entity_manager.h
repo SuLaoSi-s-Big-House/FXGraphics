@@ -4,6 +4,7 @@
 #include <vector>
 #include <set>
 #include <unordered_map>
+#include <array>
 
 #include "basic_macro.h"
 #include "graphics_entity.h"
@@ -14,6 +15,7 @@ namespace FX {
 
     struct EntityList {
         using DirtyList = std::set<int, std::less<int>>;
+        using TextureBinding = std::array<TextureHandle, TextureSlotNum>;
 
         void setRebuildStart(int start);
 
@@ -39,7 +41,8 @@ namespace FX {
         GraphicsEntityManager* pOwner = nullptr;
         int index = 0;
 
-        Font font;    // 当且仅当文字类实体时有意义
+        Font font;                // 当且仅当文字类实体时有意义
+        TextureBinding texture;   // 当且仅当纹理类实体时有意义
     };
 
     // 此文件定义了GraphicsEntityManager

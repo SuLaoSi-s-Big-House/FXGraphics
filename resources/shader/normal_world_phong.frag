@@ -10,7 +10,7 @@ out vec4 FragColor;
 void main()
 {
     vec3 lightPos = vec3(50, 100, 100);
-    vec3 ambient = vec3(0.2, 0.2, 0.2);
+    vec3 ambient = 0.2 * aColor.rgb;
     vec4 normal = normalize(aNormInView);
     vec4 lightDir = normalize(vec4(lightPos, 1) - aPosInView);
     vec3 diffuse = max(dot(lightDir, normal), 0) * aColor.rgb * 0.6;

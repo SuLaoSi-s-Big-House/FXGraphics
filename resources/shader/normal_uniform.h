@@ -2,5 +2,5 @@
     mat4 vMatrix;
     mat4 pMatrix;
     mat4 vpMatrix;
-    ivec2 viewport;
+    ivec4 viewportRenderPass;
 };

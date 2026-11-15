@@ -2,11 +2,38 @@
 
 #include <assert.h>
 #include "basic_log.h"
+#include "graphics_texture_manager.h"
 
 namespace FX {
 
     namespace {
+
         constexpr unsigned int MAX_LIST_ENTITY_NUM = 1000u;
+
+        inline EntityList::TextureBinding resolve(const TextureKey& key)
+        {
+            EntityList::TextureBinding ret = { InvalidHandle, InvalidHandle };
+
+            auto& manager = GraphicsTextureManager::instance();
+            manager.query(key.handle(BaseColorTextureSlot), ret[BaseColorTextureSlot]);
+            manager.query(key.handle(NormalTextureSlot), ret[NormalTextureSlot]);
+
+            return ret;
+        }
+
+        inline bool isSameList(const EntityList::TextureBinding& left, const EntityList::TextureBinding& right)
+        {
+            for (unsigned char i = 0; i < TextureSlotNum; i++)
+            {
+                if (left[i] != right[i])
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
     }  // namespace
 
     void EntityList::setRebuildStart(int start)
@@ -233,7 +260,7 @@ namespace FX {
         auto& list = m_container[pEntity->type()][pos.first];
         assert(list.entityList[pos.second] == pEntity);
 
-        if (type & FontDirty && pEntity->type() == ScreenTextID)
+        if (type & FontDirty && isTextType(pEntity->type()))
         {
             list.entityList[pos.second] = nullptr;
             list.invalidNum++;
@@ -244,6 +271,27 @@ namespace FX {
 
             addEntity(pEntity);
             return true;
+        }
+
+        if (isTextureType(pEntity->type()))
+        {
+            if (type & TextureDirty)
+            {
+                list.entityList[pos.second] = nullptr;
+                list.invalidNum++;
+                list.commandList.insert(pos.second);
+                list.matrixList.erase(pos.second);
+                list.profileList.erase(pos.second);
+                pEntity->eraseGroup(this);
+
+                addEntity(pEntity);
+                return true;
+            }
+            else if (type & ImageDirty)
+            {
+                list.commandList.insert(pos.second);
+                list.profileList.insert(pos.second);
+            }
         }
 
         if (list.rebuildStart >= 0 && list.rebuildStart <= pos.second)
@@ -298,10 +346,11 @@ namespace FX {
         assert(pEntity != nullptr);
         assert(pEntity->groupPos(this).valid() == false);
 
+        auto type = pEntity->type();
+        auto& group = m_container[type];
         int i = 0;
-        auto& group = m_container[pEntity->type()];
 
-        if (pEntity->type() == ScreenTextID)
+        if (isTextType(type))
         {
             if (pEntity->profile().font.valid() == false)
             {
@@ -310,10 +359,40 @@ namespace FX {
 
             for (; i < group.size(); i++)
             {
-                if (group[i].font == pEntity->profile().font && group[i].entityList.size() < MAX_LIST_ENTITY_NUM)
+                if (group[i].entityList.size() < MAX_LIST_ENTITY_NUM && group[i].font == pEntity->profile().font)
                 {
                     break;
                 }
+            }
+
+            if (i == group.size())
+            {
+                EntityList newList;
+                newList.pOwner = this;
+                newList.index = i;
+                newList.font = pEntity->profile().font;
+                group.emplace_back(std::move(newList));
+            }
+        }
+        else if (isTextureType(type))
+        {
+            auto binding = resolve(pEntity->profile().texture);
+
+            for (; i < group.size(); i++)
+            {
+                if (group[i].entityList.size() < MAX_LIST_ENTITY_NUM && isSameList(group[i].texture, binding))
+                {
+                    break;
+                }
+            }
+
+            if (i == group.size())
+            {
+                EntityList newList;
+                newList.pOwner = this;
+                newList.index = i;
+                newList.texture = std::move(binding);
+                group.emplace_back(std::move(newList));
             }
         }
         else
@@ -325,18 +404,14 @@ namespace FX {
                     break;
                 }
             }
-        }
 
-        if (i == group.size())
-        {
-            EntityList newList;
-            newList.pOwner = this;
-            newList.index = i;
-            if (pEntity->type() == ScreenTextID)
+            if (i == group.size())
             {
-                newList.font = pEntity->profile().font;
+                EntityList newList;
+                newList.pOwner = this;
+                newList.index = i;
+                group.emplace_back(std::move(newList));
             }
-            group.emplace_back(std::move(newList));
         }
 
         return group[i];
